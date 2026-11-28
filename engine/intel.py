@@ -122,22 +122,13 @@ def lifts(rows, key):
     return dict(sorted(out.items(), key=lambda kv: -kv[1]["lift"]))
 
 
-def main():
-    heads = sorted(glob.glob(os.path.join(CONTENT, "heads", "*", "config.json")))
-    pool, per_head, names, best_lines = [], {}, {}, []
-    for cp in heads:
-        name, cfg, rows = load_head(os.path.dirname(cp))
-        names[name] = cfg.get("brand", name)
-        per_head[name] = len(rows)
-        if len(rows) < MIN_POSTS_PER_HEAD:
-            continue
-        med = statistics.median(r["score"] for r in rows) or 1.0
-        for r in rows:
-            r["rel"] = r["score"] / med
-        pool += rows
-        best_lines += sorted(rows, key=lambda r: -r["rel"])[:5]
-    intel = {
-        "updated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+def lang_of(cfg):
+    l = str(cfg.get("language") or "en").lower()
+    return "en" if l in ("en", "english") else l
+
+
+def block(pool, best_lines, per_head):
+    I = {
         "reels_pooled": len(pool), "heads_pooled": sorted({r["head"] for r in pool}),
         "measured_per_head": per_head,
         "daypart": lifts(pool, lambda r: daypart(r["slot"])),
@@ -146,14 +137,44 @@ def main():
         "cta_style": lifts(pool, lambda r: cta_style(r["cta"])),
         "length": lifts(pool, lambda r: length_bucket(r["text"])),
         "format": lifts(pool, lambda r: formats(r["text"])),
-        "top_lines": [{"head": names.get(r["head"], r["head"]), "folder": r["head"], "text": r["text"], "lift": round(r["rel"], 2)}
+        "top_lines": [{"head": r["brand"], "folder": r["head"], "text": r["text"], "lift": round(r["rel"], 2)}
                       for r in sorted(best_lines, key=lambda r: -r["rel"])[:12]],
     }
-    intel["takeaways"] = takeaways(intel)
+    I["takeaways"] = takeaways(I)
+    return I
+
+
+def main():
+    """Pools are kept per language: English and Hinglish channels have different audiences (and posting
+    timezones), so one never steers the other. The top level is all channels together, for display only."""
+    heads = sorted(glob.glob(os.path.join(CONTENT, "heads", "*", "config.json")))
+    names, by = {}, defaultdict(lambda: {"pool": [], "best": [], "per_head": {}})
+    for cp in heads:
+        name, cfg, rows = load_head(os.path.dirname(cp))
+        if cfg.get("paused"):
+            continue
+        names[name] = cfg.get("brand", name)
+        L = by[lang_of(cfg)]
+        L["per_head"][name] = len(rows)
+        if len(rows) < MIN_POSTS_PER_HEAD:
+            continue
+        med = statistics.median(r["score"] for r in rows) or 1.0
+        for r in rows:
+            r["rel"] = r["score"] / med
+            r["brand"] = names[name]
+        L["pool"] += rows
+        L["best"] += sorted(rows, key=lambda r: -r["rel"])[:5]
+    allpool = [r for L in by.values() for r in L["pool"]]
+    intel = block(allpool, [r for L in by.values() for r in L["best"]], {k: v for L in by.values() for k, v in L["per_head"].items()})
+    intel["updated"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    intel["by_language"] = {lang: block(L["pool"], L["best"], L["per_head"]) for lang, L in sorted(by.items())}
     os.makedirs(OUTDIR, exist_ok=True)
     json.dump(intel, open(os.path.join(OUTDIR, "intel.json"), "w"), indent=1, ensure_ascii=False)
-    open(os.path.join(OUTDIR, "INTEL.md"), "w").write(report(intel, names))
-    print(f"intel: {len(pool)} Reels pooled from {len(intel['heads_pooled'])} head(s); {len(intel['takeaways'])} takeaway(s)")
+    md = [f"# Hydra intel\n\nUpdated {intel['updated']}. Each language learns separately; English and Hinglish never steer each other.\n"]
+    for lang, I in intel["by_language"].items():
+        md.append(report(I, names, title="English channels" if lang == "en" else f"{lang.title()} channels"))
+    open(os.path.join(OUTDIR, "INTEL.md"), "w").write("\n".join(md))
+    print("intel: " + "; ".join(f"{k}: {v['reels_pooled']} Reels from {len(v['heads_pooled'])} head(s), {len(v['takeaways'])} takeaway(s)" for k, v in intel["by_language"].items()))
 
 
 def takeaways(I):
@@ -167,32 +188,40 @@ def takeaways(I):
     return out
 
 
-def report(I, names):
-    L = [f"# Hydra intel\n\nUpdated {I['updated']}. {I['reels_pooled']} Reels pooled from {len(I['heads_pooled'])} channel(s). "
+def report(I, names, title="Hydra intel"):
+    L = [f"## {title}\n\n{I['reels_pooled']} Reels pooled from {len(I['heads_pooled'])} channel(s). "
          "Lift = how a Reel did against its own channel's usual (1.00 = usual, 1.20 = 20% better). "
          f"Rows marked ✔ have {CONFIDENT_N}+ Reels behind them.\n"]
-    L.append("## Takeaways\n")
+    L.append("### Takeaways\n")
     L += [f"- {t}" for t in I["takeaways"]] or ["- Not enough data yet. Each channel joins the pool after 5 measured Reels."]
     for key, label in [("daypart", "Posting time (local)"), ("weekday", "Weekday"), ("music", "Music source"), ("cta_style", "Call to action"), ("length", "Line length"), ("format", "Line format")]:
         if I[key]:
-            L.append(f"\n## {label}\n\n| | lift | Reels |\n|---|---|---|")
+            L.append(f"\n### {label}\n\n| | lift | Reels |\n|---|---|---|")
             L += [f"| {k} | {v['lift']:.2f}{' ✔' if v['solid'] else ''} | {v['n']} |" for k, v in I[key].items()]
     if I["top_lines"]:
-        L.append("\n## Best lines across Hydra\n")
+        L.append("\n### Best lines across Hydra\n")
         L += [f"- **{t['head']}** ({t['lift']:.2f}×): {t['text']}" for t in I["top_lines"]]
-    L.append("\n## Measured Reels per channel\n")
+    L.append("\n### Measured Reels per channel\n")
     L += [f"- {names.get(k, k)}: {v}" for k, v in I["measured_per_head"].items()]
     return "\n".join(L) + "\n"
 
 
 # ---------- helpers the other engine parts call ----------
 
-def load():
+def load(lang=None):
+    """Intel for this head's language only (never the mixed pool). {} until that language has data."""
     p = os.path.join(CONTENT, "intel", "intel.json")
     try:
-        return json.load(open(p))
+        I = json.load(open(p))
     except Exception:  # noqa: BLE001
         return {}
+    if lang is None:
+        try:
+            from paths import CFG
+            lang = lang_of(CFG)
+        except Exception:  # noqa: BLE001
+            lang = "en"
+    return (I.get("by_language") or {}).get(lang, {})
 
 
 def solid_best(I, key, min_gap=0.10):
