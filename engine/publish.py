@@ -261,7 +261,13 @@ def main():
         print("music refused, posting without it:", str(ex)[:300])
         track = None
         c = call("POST", f"/{ig}/media", params)
-    wait_ready(c["id"])
+    try:
+        wait_ready(c["id"])
+    except RuntimeError as ex:   # Instagram sometimes fails to fetch the upload (e.g. error 2207082): one fresh try
+        print("container failed, trying once more:", str(ex)[:200])
+        time.sleep(30)
+        c = call("POST", f"/{ig}/media", {**params, **({"audio_configuration": audio.configuration(track)} if track else {})})
+        wait_ready(c["id"])
     m = call("POST", f"/{ig}/media_publish", {"creation_id": c["id"]})
     link = call("GET", f"/{m['id']}", {"fields": "permalink"}).get("permalink", "")
     print("published")

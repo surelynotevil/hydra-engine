@@ -21,7 +21,7 @@ env:
 jobs:
   topup:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50   # 6 heads x up to 6 min each (public repo: minutes are free)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -34,6 +34,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           FORCE: ${{ inputs.force && '1' || '0' }}
+          PYTHONUNBUFFERED: "1"
         run: python3 engine/run.py topup
       - if: always()
         name: Save to the content repo

@@ -90,7 +90,7 @@ def ask(theme, n, retry=True, attempt=1):
     body = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 1.0}}).encode()
     req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=120) as r:
+        with urllib.request.urlopen(req, timeout=75) as r:
             d = json.loads(r.read())
     except urllib.error.HTTPError as e:
         print("Gemini failed:", e.code, e.read().decode(errors="replace")[:300])
@@ -122,7 +122,7 @@ def judge(lines, attempt=1):
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={KEY}"
     body = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.2}}).encode()
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}), timeout=120) as r:
+        with urllib.request.urlopen(urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}), timeout=75) as r:
             d = json.loads(r.read())
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         if attempt < 3:
@@ -162,7 +162,11 @@ def main():
     n = max(int(q["id"][1:]) for q in quotes)
     today = datetime.date.today().isoformat()
     added = []
+    import time
+    deadline = time.time() + int(os.environ.get("HEAD_MINUTES") or 6) * 60   # one slow head must not eat the whole run
     for theme, k in WANT.items():
+        if time.time() > deadline:
+            BUSY.append(theme); print("time limit for this head reached; remaining themes wait for next week"); continue
         fresh = [l for l in ask(theme, k) if ok(l, existing)]
         for line in judge(fresh):
             if ok(line, existing):
