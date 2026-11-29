@@ -175,7 +175,7 @@ def main():
     deadline = time.time() + int(os.environ.get("HEAD_MINUTES") or 6) * 60   # one slow head must not eat the whole run
     for theme, k in WANT.items():
         if time.time() > deadline:
-            BUSY.append(theme); print("time limit for this head reached; remaining themes wait for next week"); continue
+            BUSY.append(theme); print("time limit for this head reached; remaining themes wait for tomorrow"); continue
         fresh = [l for l in ask(theme, k) if ok(l, existing)]
         for line in judge(fresh):
             if ok(line, existing):
