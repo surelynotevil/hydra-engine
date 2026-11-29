@@ -43,6 +43,7 @@ WANT = TP["want"]   # asked for; the judge keeps only the 8+/10 ones
 
 
 TRIED = set()
+QUOTA = []   # set once Google says the key's quota is used up: no more calls this run
 
 
 def models():
@@ -84,6 +85,8 @@ def pick_model():
 
 
 def ask(theme, n, retry=True, attempt=1):
+    if QUOTA:
+        BUSY.append(theme); return []
     prompt = (STYLE + f"\nWrite {n} brand-new, original lines {TOPIC[theme]}. One per line, no numbering, "
               "no quotation marks, no hashtags, no emoji, each under 110 characters. Do not quote real authors.")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={KEY}"
@@ -93,7 +96,11 @@ def ask(theme, n, retry=True, attempt=1):
         with urllib.request.urlopen(req, timeout=75) as r:
             d = json.loads(r.read())
     except urllib.error.HTTPError as e:
-        print("Gemini failed:", e.code, e.read().decode(errors="replace")[:300])
+        msg = e.read().decode(errors="replace")
+        if e.code == 429 and "quota" in msg.lower():
+            QUOTA.append(1); BUSY.append(theme)
+            print("Gemini quota used up for this key: stopping, the daily run tries again tomorrow"); return []
+        print("Gemini failed:", e.code, msg[:300])
         if e.code == 404 and retry and pick_model():
             return ask(theme, n, retry=False)
         busy = e.code in (429, 500, 503)
@@ -114,7 +121,7 @@ def ask(theme, n, retry=True, attempt=1):
 
 def judge(lines, attempt=1):
     """Second Gemini pass: score each candidate 1-10 for wit and shareability; keep 8+."""
-    if not lines:
+    if not lines or QUOTA:
         return []
     numbered = "\n".join(f"{i + 1}. {l}" for i, l in enumerate(lines))
     prompt = ("You are a tough social-media editor. Score each line 1-10 for how witty it is and how likely a " + TP.get("audience", "reader") + " would share it with a friend. Be harsh: generic or flat lines score 5 or less. "
@@ -125,6 +132,8 @@ def judge(lines, attempt=1):
         with urllib.request.urlopen(urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}), timeout=75) as r:
             d = json.loads(r.read())
     except (urllib.error.URLError, TimeoutError, OSError) as e:
+        if getattr(e, "code", None) == 429 and "quota" in e.read().decode(errors="replace").lower():
+            QUOTA.append(1); print("Gemini quota used up while judging; keeping none"); return []
         if attempt < 3:
             import time; time.sleep(15 * attempt)
             return judge(lines, attempt + 1)
@@ -177,7 +186,7 @@ def main():
         csv.DictWriter(f, fieldnames=["id", "theme", "text", "source", "added"]).writerows(added)
     print(f"added {len(added)} quotes (model {MODEL})")
     if BUSY:
-        print(f"Google was overloaded for {len(BUSY)} theme(s); they will be tried again next week")
+        print(f"{'Gemini quota used up' if QUOTA else 'Google was overloaded'} for {len(set(BUSY))} theme(s); the daily run tries again tomorrow")
     if FAILS and len(FAILS) + len(BUSY) == len(WANT):
         raise SystemExit("Gemini refused every theme: check GEMINI_API_KEY / model")
     # the new lines themselves are not printed: logs of this repo are public

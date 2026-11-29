@@ -2,7 +2,7 @@ name: Top-up
 
 on:
   schedule:
-    - cron: "23 3 * * 0"
+    - cron: "23 3 * * *"    # daily 08:53 IST; heads with enough quotes are skipped, so most days it does nothing
   workflow_dispatch:
     inputs:
       force:
