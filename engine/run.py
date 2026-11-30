@@ -25,7 +25,7 @@ def heads():
 
 def posting_paused():
     """Hydra-wide pause switch: control.json at the top of the content repo (set from O.D.I.N).
-    While paused, nothing is posted or commented on any channel; insights and top-ups carry on."""
+    While paused, nothing is posted or commented on any channel (dry runs still work); insights and top-ups carry on."""
     try:
         return bool(json.load(open(os.path.join(CONTENT, "control.json"))).get("posting_paused"))
     except Exception:  # noqa: BLE001
@@ -45,7 +45,7 @@ def main(cmd):
     if not hs:
         print("no heads found")
         return 0
-    if cmd in ("check", "post") and posting_paused():
+    if (cmd == "check" or (cmd == "post" and os.environ.get("DRY_RUN") != "1")) and posting_paused():
         print("Hydra posting is PAUSED (control.json); nothing posted.")
         if cmd == "check" and os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a") as f:
