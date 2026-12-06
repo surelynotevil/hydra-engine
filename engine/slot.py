@@ -27,8 +27,31 @@ def now_local():
     return datetime.datetime.now(LOCAL)
 
 
+def control():
+    """Hydra-wide control.json (top of the content repo): pause switch and the slow relaunch."""
+    try:
+        return json.load(open(os.path.join(os.path.dirname(os.path.dirname(HERE)), "control.json")))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def relaunch_date():
+    """When control.json has a relaunch with resumed_on set, each head restarts on its own day:
+    resumed_on + (its place in relaunch.order) x relaunch.stagger_days. None when there is no relaunch."""
+    R = control().get("relaunch") or {}
+    order, start = R.get("order") or [], R.get("resumed_on")
+    me = os.path.basename(HERE.rstrip("/"))
+    if not start or me not in order:
+        return None
+    return datetime.date.fromisoformat(start) + datetime.timedelta(days=order.index(me) * int(R.get("stagger_days", 2)))
+
+
 def ramp_day(today=None):
+    """Day number for schedule.csv. After a relaunch it counts from the head's relaunch day (0 or less = not back yet)."""
     today = today or now_local().date()
+    rd = relaunch_date()
+    if rd:
+        return (today - rd).days + 1
     launch = CFG.get("launch_date") or os.environ.get("LAUNCH_DATE") or ""
     return (today - datetime.date.fromisoformat(launch)).days + 1 if launch else 1
 
@@ -186,7 +209,9 @@ def write_plan():
     for k in (0, 1):
         d = today + datetime.timedelta(days=k)
         days[d.isoformat()] = plan(ramp_day(d))[0]
-    out = {"utc_offset_minutes": int(CFG.get("utc_offset_minutes", 0)), "days": days, "why": plan(ramp_day(today))[1]}
+    rd = relaunch_date()
+    out = {"utc_offset_minutes": int(CFG.get("utc_offset_minutes", 0)), "days": days, "why": plan(ramp_day(today))[1],
+           "returns_on": rd.isoformat() if rd and rd > today else None}
     path = os.path.join(HERE, "plan.json")
     try:
         if json.load(open(path)) == out:

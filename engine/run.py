@@ -8,7 +8,7 @@
 Heads are the folders under $CONTENT_DIR/heads that contain a config.json. A head with "paused": true is
 skipped, and control.json {"posting_paused": true} pauses posting on every head. One head failing never stops the others; the job fails at the end if any head failed.
 """
-import glob, json, os, subprocess, sys
+import glob, json, os, random, subprocess, sys, time
 
 ENGINE = os.path.dirname(os.path.abspath(__file__))
 CONTENT = os.path.abspath(os.environ.get("CONTENT_DIR") or os.path.join(ENGINE, "..", "content"))
@@ -64,9 +64,23 @@ def main(cmd):
         return 0
     script = {"post": "publish.py", "insights": "insights.py", "topup": "topup.py"}[cmd]
     failed = []
+    jitter = 0
+    if cmd == "post" and os.environ.get("DRY_RUN") != "1":
+        try:
+            jitter = int(json.load(open(os.path.join(CONTENT, "control.json"))).get("jitter_minutes") or 0)
+        except Exception:  # noqa: BLE001
+            jitter = 0
+        if jitter:   # post at a random moment inside the slot so times don't look machine-made
+            wait = random.randint(0, jitter * 60)
+            print(f"waiting {wait // 60} min before posting")
+            time.sleep(wait)
+    posted_last = False
     for i, h in enumerate(hs, 1):
+        if jitter and posted_last:   # a few minutes between channels, never back to back
+            time.sleep(random.randint(45, 240))
         name = os.path.basename(h)
         r = run(script, h)
+        posted_last = cmd == "post" and r.returncode == 0 and "Not a posting slot" not in r.stdout and "skipping" not in r.stdout
         print(f"===== head {i} =====")
         sys.stdout.write(r.stdout)
         sys.stdout.write(r.stderr[-2000:] if r.returncode else "")

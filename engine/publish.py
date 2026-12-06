@@ -111,6 +111,12 @@ def promo_comment(media_id, n_posted):
     """Every 10th Reel: comment on it pointing to a sister channel. Never fails the post."""
     if n_posted % PROMO_EVERY:
         return ""
+    try:
+        import slot
+        if slot.control().get("promo_comments") is False:   # switched off in control.json (e.g. after an Instagram block)
+            return ""
+    except Exception:  # noqa: BLE001
+        pass
     s = sister()
     if not s:
         return ""
