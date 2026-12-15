@@ -1,0 +1,44 @@
+name: TRIDENT sync
+
+# Hydra posts through TRIDENT (Reels made ahead on a render machine, published by a posting service) when the
+# repository variable TRIDENT_HYDRA is "true". This keeps the service in step with the content repo: settings and
+# pause state out, published Reels back into posted.csv, the real queue into plan.json.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: trident-sync
+
+env:
+  CONTENT_DIR: ${{ github.workspace }}/content
+
+jobs:
+  sync:
+    if: github.event_name == 'workflow_dispatch' || vars.TRIDENT_HYDRA == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.CONTENT_REPO }}
+          token: ${{ secrets.CONTENT_TOKEN }}
+          path: content
+      - name: Sync
+        env:
+          TRIDENT_URL: ${{ secrets.TRIDENT_URL }}
+          TRIDENT_ADMIN_TOKEN: ${{ secrets.TRIDENT_ADMIN_TOKEN }}
+          META_TOKEN: ${{ secrets.META_TOKEN }}
+          SOCIAL_LIVE: ${{ vars.SOCIAL_LIVE }}
+        run: python3 engine/trident_sync.py
+      - name: Save to the content repo
+        working-directory: content
+        run: |
+          git config user.name "hydra-bot"
+          git config user.email "hydra-bot@users.noreply.github.com"
+          git add -A heads/*/posted.csv heads/*/plan.json 2>/dev/null || true
+          git diff --cached --quiet || (git commit -q -m "TRIDENT sync [CI Skip]" && git pull -q --rebase && git push -q)

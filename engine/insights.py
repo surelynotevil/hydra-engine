@@ -26,7 +26,7 @@ METRICS = ["views", "reach", "likes", "comments", "shares", "saved", "total_inte
            "ig_reels_avg_watch_time"]
 COLS = ["media_id", "posted_local", "slot", "theme", "quote_id", "views", "reach", "likes", "comments", "shares", "saved",
         "follows", "profile_visits", "avg_watch_s", "score_per_1k", "audio_title", "audio_artist", "audio_source",
-        "updated", "caption_start", "permalink"]
+        "updated", "caption_start", "permalink", "style"]
 ACOLS = ["date", "account", "followers", "posts", "views_7d", "reach_7d", "interactions_7d", "shares_saves_7d",
          "best_post", "best_post_views", "fb_followers", "fb_comments_7d"]
 WEIGHTS = {"likes": 1, "comments": 3, "shares": 5, "saved": 5, "follows": 10, "profile_visits": 2}
@@ -129,7 +129,7 @@ def main():
             "avg_watch_s": round(n(v["ig_reels_avg_watch_time"]) / 1000, 1), "score_per_1k": score,
             "audio_title": p.get("audio_title", ""), "audio_artist": p.get("audio_artist", ""), "audio_source": p.get("audio_source", ""),
             "updated": now.strftime("%Y-%m-%d %H:%M"), "caption_start": (m.get("caption") or "").split("\n")[0][:80],
-            "permalink": m.get("permalink", ""),
+            "permalink": m.get("permalink", ""), "style": p.get("style", "") or "static",
         }
     ordered = sorted(rows.values(), key=lambda r: r["posted_local"], reverse=True)
     write(path, COLS, ordered)

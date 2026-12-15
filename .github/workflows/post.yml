@@ -28,6 +28,8 @@ env:
 
 jobs:
   post:
+    # Hydra posts through TRIDENT once TRIDENT_HYDRA is "true" (see trident-sync.yml); manual runs (dry runs) still work
+    if: github.event_name == 'workflow_dispatch' || vars.TRIDENT_HYDRA != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:

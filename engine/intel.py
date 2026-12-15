@@ -107,7 +107,8 @@ def load_head(d):
             wd = ""
         rows.append({"head": name, "score": score, "views": float(r.get("views") or 0), "reach": reach,
                      "text": text, "slot": r.get("slot") or p.get("slot", ""), "weekday": wd,
-                     "music": r.get("audio_source") or p.get("audio_source") or "", "cta": p.get("cta", "")})
+                     "music": r.get("audio_source") or p.get("audio_source") or "", "cta": p.get("cta", ""),
+                     "style": r.get("style") or p.get("style") or "static", "watch": float(r.get("avg_watch_s") or 0)})
     return name, cfg, rows
 
 
@@ -135,6 +136,8 @@ def block(pool, best_lines, per_head):
         "weekday": lifts(pool, lambda r: r["weekday"]),
         "music": lifts(pool, lambda r: music_class(r["music"])),
         "cta_style": lifts(pool, lambda r: cta_style(r["cta"])),
+        "reel_style": lifts(pool, lambda r: r.get("style", "static")),   # A/B: static card vs reveal (Dec 2026)
+        "watch_by_style": {k: round(sum(x["watch"] for x in pool if x.get("style") == k) / max(1, sum(1 for x in pool if x.get("style") == k)), 1) for k in {x.get("style") for x in pool}},
         "length": lifts(pool, lambda r: length_bucket(r["text"])),
         "format": lifts(pool, lambda r: formats(r["text"])),
         "top_lines": [{"head": r["brand"], "folder": r["head"], "text": r["text"], "lift": round(r["rel"], 2)}
